@@ -1,0 +1,508 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>밈·카드 이미지 편집기</title>
+<meta name="claude:search" content="브라우저에서 PNG 또는 JPEG 이미지에 한글 문구를 넣어 밈, 카드, SNS 게시용 이미지를 만드는 편집기입니다. 문구의 위치, 크기, 색상을 바꾸며 1:1, 4:5, 9:16 비율로 미리보고 PNG 파일로 내려받을 수 있습니다. 편집 템플릿을 저장, 수정, 삭제하고 JSON으로 가져오거나 내보낼 수 있습니다.">
+<style>
+:root{--bg:#f6f4f0;--fg:#1c1b19;--mut:#6b6760;--line:#e4dfd7;--acc:#4f46e5;--acc2:#7c3aed;--err:#b3261e;--ok:#146c2e}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,"Noto Sans KR","Apple SD Gothic Neo","Malgun Gothic",sans-serif;background:var(--bg);color:var(--fg);line-height:1.5}
+header{padding:28px 24px 22px;background:linear-gradient(135deg,#4f46e5 0%,#7c3aed 55%,#db2777 100%);color:#fff}
+header p{color:rgba(255,255,255,.85)!important}
+.sticky{position:sticky;top:16px;align-self:start}
+@media (max-width:860px){.sticky{position:static}}
+header h1{font-size:20px;margin:0 0 4px}
+header p{margin:0;font-size:14px;color:var(--mut)}
+main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,420px);gap:20px;padding:20px;max-width:1200px;margin:0 auto}
+@media (max-width:860px){main{grid-template-columns:1fr}}
+section{background:#fff;border:1px solid var(--line);border-radius:16px;padding:18px;margin-bottom:20px;box-shadow:0 1px 2px rgba(28,27,25,.04),0 6px 20px rgba(28,27,25,.04)}
+section h2{letter-spacing:-.01em}
+section h2{font-size:16px;margin:0 0 12px}
+#previewWrap{display:flex;justify-content:center;background:repeating-conic-gradient(#ece8e1 0% 25%,#f8f6f2 0% 50%) 50%/20px 20px;border-radius:12px;padding:14px;border:1px solid var(--line)}
+#cv{border-radius:6px;box-shadow:0 10px 30px rgba(28,27,25,.18)}
+#cv{display:block;width:auto;max-width:100%;max-height:70vh;background:#1d1d1f}
+label{display:block;font-size:14px;margin:10px 0 4px}
+label.inline{display:inline-flex;align-items:center;gap:6px;margin:0;padding:7px 14px;border:1px solid var(--line);border-radius:999px;cursor:pointer;font-weight:600;background:#fff}
+label.inline:has(input:checked){background:var(--acc);border-color:var(--acc);color:#fff}
+label.inline input{accent-color:#fff}
+input[type=text],textarea,select{width:100%;padding:8px;border:1px solid var(--line);border-radius:8px;font:inherit;background:#fff}
+textarea{min-height:90px;resize:vertical}
+input[type=file]{font:inherit}
+input[type=range]{width:100%}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+button{padding:9px 16px;border-radius:10px;border:1px solid var(--acc);background:linear-gradient(135deg,var(--acc),var(--acc2));color:#fff;font:inherit;font-weight:600;cursor:pointer;box-shadow:0 2px 8px rgba(79,70,229,.25)}
+button:hover:not(:disabled){filter:brightness(1.06)}
+button.sec{background:#fff;color:var(--acc)}
+button.danger{background:var(--err);border-color:var(--err)}
+button:disabled{opacity:.45;cursor:not-allowed}
+.msg{margin-top:12px;padding:8px 10px;border-radius:8px;font-size:14px;display:none}
+.msg.ok{display:block;background:#e6f4ea;color:var(--ok)}
+.msg.err{display:block;background:#fce8e6;color:var(--err)}
+.hint{font-size:13px;color:var(--mut);margin:6px 0 0}
+.count{font-size:12px;color:var(--mut);text-align:right;margin-top:4px}
+details{margin-top:12px}
+details img{max-width:100%;display:block;margin-top:8px}
+fieldset{border:0;padding:0;margin:12px 0 0}
+legend{font-size:14px;margin-bottom:6px;padding:0}
+</style>
+</head>
+<body>
+<header>
+  <h1>밈·카드 이미지 편집기</h1>
+  <p>PNG 또는 JPEG 이미지를 불러와 한글 문구를 넣고 1:1·4:5·9:16 비율로 내려받습니다. 파일은 서버로 전송되지 않고 이 브라우저 안에서만 처리됩니다.</p>
+</header>
+<main>
+  <div class="sticky">
+    <section aria-labelledby="h-preview">
+      <h2 id="h-preview">미리보기</h2>
+      <div id="previewWrap"><canvas id="cv" aria-label="합성 이미지 미리보기"></canvas></div>
+      <div id="imgInfo" class="hint"></div>
+      <div class="row" style="margin-top:12px">
+        <button id="dl" type="button" disabled>PNG로 내려받기</button>
+        <span class="hint" id="truncInfo"></span>
+      </div>
+      <div id="msg" class="msg" role="status" aria-live="polite"></div>
+      <details id="resultPanel" hidden>
+        <summary>결과 이미지 (내려받기가 막히면 이미지를 길게 눌러 저장)</summary>
+        <img id="resultImg" alt="내려받은 결과 이미지">
+      </details>
+    </section>
+  </div>
+  <div>
+    <section aria-labelledby="h-img">
+      <h2 id="h-img">이미지 편집 도구</h2>
+      <label for="file">이미지 파일 (PNG 또는 JPEG, 15MB 이하)</label>
+      <input id="file" type="file" accept="image/png,image/jpeg">
+      <fieldset>
+        <legend>화면 비율</legend>
+        <div class="row">
+          <label class="inline"><input type="radio" name="ratio" value="1:1"> 1:1</label>
+          <label class="inline"><input type="radio" name="ratio" value="4:5"> 4:5</label>
+          <label class="inline"><input type="radio" name="ratio" value="9:16"> 9:16</label>
+        </div>
+      </fieldset>
+    </section>
+
+    <section aria-labelledby="h-txt">
+      <h2 id="h-txt">문구 편집 도구</h2>
+      <label for="text">문구 (최대 300자, 줄바꿈 가능)</label>
+      <textarea id="text"></textarea>
+      <div class="count" id="count"></div>
+      <label for="x">가로 위치 <span id="xv"></span>%</label>
+      <input id="x" type="range" min="0" max="100" step="1">
+      <label for="y">세로 위치 <span id="yv"></span>%</label>
+      <input id="y" type="range" min="0" max="100" step="1">
+      <label for="size">글자 크기 <span id="sv"></span>px (출력 기준)</label>
+      <input id="size" type="range" min="16" max="200" step="1">
+      <label for="color">글자 색상</label>
+      <input id="color" type="color" value="#ffffff">
+      <label class="inline" style="margin-top:12px"><input id="stroke" type="checkbox"> 외곽선 (가독성)</label>
+    </section>
+
+    <section aria-labelledby="h-tpl">
+      <h2 id="h-tpl">템플릿</h2>
+      <label for="tplSel">저장된 템플릿</label>
+      <select id="tplSel"></select>
+      <label for="tplName">템플릿 이름 (1~60자)</label>
+      <input id="tplName" type="text">
+      <div class="row" style="margin-top:10px">
+        <button id="tplNew" class="sec" type="button">새로 저장</button>
+        <button id="tplLoad" class="sec" type="button">불러오기</button>
+        <button id="tplUpd" class="sec" type="button">현재 설정으로 수정</button>
+        <button id="tplDel" class="danger" type="button">삭제</button>
+      </div>
+      <label for="json">JSON 가져오기 / 내보내기</label>
+      <textarea id="json" placeholder="내보낸 JSON을 붙여넣고 가져오기를 누르세요"></textarea>
+      <div class="row" style="margin-top:8px">
+        <button id="jsonImp" class="sec" type="button">가져오기</button>
+        <button id="jsonExp" class="sec" type="button">내보내기</button>
+      </div>
+      <p class="hint">템플릿에는 문구와 배치 설정만 저장됩니다. 이미지는 저장되지 않으므로 새로고침 후 다시 불러와야 합니다.</p>
+    </section>
+  </div>
+</main>
+
+<script>
+(function(){
+'use strict';
+
+const RATIOS={'1:1':[1080,1080],'4:5':[1080,1350],'9:16':[1080,1920]};
+const MAX_TEXT=300, MAX_FILE=15*1024*1024, MAX_JSON=2*1024*1024, KEY='meme-editor.v1';
+const FONT='"Noto Sans KR","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif';
+const DEFAULTS={ratio:'1:1',text:'여기에 문구 입력',x:50,y:50,size:72,color:'#ffffff',stroke:true};
+const $=id=>document.getElementById(id);
+
+let image=null;          // 불러온 이미지 (저장하지 않음)
+let imageUrl=null;
+let work={...DEFAULTS};  // 현재 편집 상태
+let db={templates:[]};   // 저장된 템플릿
+
+/* ---------- 검증 ---------- */
+const isNum=v=>typeof v==='number'&&Number.isFinite(v);
+function checkData(d){
+  if(!d||typeof d!=='object'||Array.isArray(d))return '설정(data)은 객체여야 합니다';
+  if(!Object.prototype.hasOwnProperty.call(RATIOS,d.ratio))return '화면 비율은 1:1, 4:5, 9:16 중 하나여야 합니다';
+  if(typeof d.text!=='string')return '문구(text)는 문자열이어야 합니다';
+  if(Array.from(d.text).length>MAX_TEXT)return `문구는 ${MAX_TEXT}자 이하여야 합니다`;
+  if(!isNum(d.x)||d.x<0||d.x>100)return '가로 위치(x)는 0~100 숫자여야 합니다';
+  if(!isNum(d.y)||d.y<0||d.y>100)return '세로 위치(y)는 0~100 숫자여야 합니다';
+  if(!isNum(d.size)||d.size<16||d.size>200)return '글자 크기(size)는 16~200 숫자여야 합니다';
+  if(typeof d.color!=='string'||!/^#[0-9a-fA-F]{6}$/.test(d.color))return '색상(color)은 #RRGGBB 형식이어야 합니다';
+  if(typeof d.stroke!=='boolean')return '외곽선(stroke)은 true 또는 false여야 합니다';
+  return null;
+}
+function checkTemplate(t,i){
+  if(!t||typeof t!=='object'||Array.isArray(t))return `${i+1}번째 항목이 객체가 아닙니다`;
+  if(typeof t.id!=='string'||!t.id||t.id.length>64)return `${i+1}번째 항목: id가 없거나 잘못되었습니다`;
+  if(typeof t.name!=='string'||!t.name.trim()||t.name.length>60)return `${i+1}번째 항목: name이 없거나 잘못되었습니다`;
+  const e=checkData(t.data);
+  return e?`${i+1}번째 항목(${t.name}): ${e}`:null;
+}
+const pickData=d=>({ratio:d.ratio,text:d.text,x:d.x,y:d.y,size:d.size,color:d.color,stroke:d.stroke});
+
+/* ---------- 저장 ---------- */
+function loadDb(){
+  try{
+    const raw=localStorage.getItem(KEY);
+    if(!raw)return;
+    const d=JSON.parse(raw);
+    if(d&&Array.isArray(d.templates))db.templates=d.templates.filter(t=>!checkTemplate(t,0));
+    if(d&&d.work&&!checkData(d.work))work=pickData(d.work);
+  }catch(e){ /* 손상된 저장 데이터는 무시하고 기본값으로 시작 */ }
+}
+function saveDb(){
+  try{
+    localStorage.setItem(KEY,JSON.stringify({templates:db.templates,work:pickData(work)}));
+    return true;
+  }catch(e){
+    msg('브라우저 저장 공간을 쓸 수 없어 새로고침 후에는 유지되지 않습니다.','err');
+    return false;
+  }
+}
+
+/* ---------- 메시지 ---------- */
+let msgTimer=null;
+function msg(text,kind){
+  const el=$('msg');
+  el.textContent=text;
+  el.className='msg '+(kind==='err'?'err':'ok');
+  clearTimeout(msgTimer);
+  msgTimer=setTimeout(()=>{el.className='msg';},8000);
+}
+
+/* ---------- 렌더링 (미리보기와 다운로드가 같은 함수를 사용) ---------- */
+function layout(ctx,text,size,maxW,maxH){
+  ctx.font=`700 ${size}px ${FONT}`;
+  const out=[];
+  for(const para of text.split(/\r?\n/)){
+    if(para.trim()===''){out.push('');continue;}
+    let line='';
+    for(const tok of para.split(/(\s+)/)){
+      if(!tok)continue;
+      if(/^\s+$/.test(tok)){ if(line)line+=' '; continue; }
+      const cand=line+tok;
+      if(ctx.measureText(cand).width<=maxW){line=cand;continue;}
+      if(line){out.push(line.trimEnd());line='';}
+      for(const ch of Array.from(tok)){
+        if(line&&ctx.measureText(line+ch).width>maxW){out.push(line.trimEnd());line='';}
+        line+=ch;
+      }
+    }
+    out.push(line.trimEnd());
+  }
+  const maxLines=Math.max(1,Math.floor(maxH/(size*1.25)));
+  let truncated=false;
+  if(out.length>maxLines){
+    truncated=true;
+    out.length=maxLines;
+    let last=out[maxLines-1];
+    while(last.length&&ctx.measureText(last+'…').width>maxW)last=Array.from(last).slice(0,-1).join('');
+    out[maxLines-1]=last+'…';
+  }
+  return {lines:out,truncated};
+}
+
+function drawPost(canvas,ratio,s,img){
+  const [W,H]=RATIOS[ratio];
+  canvas.width=W;
+  canvas.height=H;
+  const ctx=canvas.getContext('2d');
+  ctx.fillStyle='#1d1d1f';
+  ctx.fillRect(0,0,W,H);
+  if(img){
+    const r=Math.max(W/img.naturalWidth,H/img.naturalHeight);
+    const dw=img.naturalWidth*r,dh=img.naturalHeight*r;
+    ctx.drawImage(img,(W-dw)/2,(H-dh)/2,dw,dh);
+  }
+  const {lines,truncated}=layout(ctx,s.text,s.size,W*0.86,H*0.8);
+  if(lines.length){
+    const lh=s.size*1.25,bh=lines.length*lh;
+    let cx=W*s.x/100,cy=H*s.y/100;
+    cx=Math.min(Math.max(cx,W*0.07),W*0.93);
+    cy=Math.min(Math.max(cy,bh/2),H-bh/2);
+    ctx.font=`700 ${s.size}px ${FONT}`;
+    ctx.textAlign='center';
+    ctx.textBaseline='middle';
+    ctx.lineJoin='round';
+    ctx.lineWidth=Math.max(2,s.size*0.12);
+    ctx.strokeStyle='#000';
+    ctx.fillStyle=s.color;
+    lines.forEach((ln,i)=>{
+      const y=cy-bh/2+lh*(i+0.5);
+      if(s.stroke)ctx.strokeText(ln,cx,y);
+      ctx.fillText(ln,cx,y);
+    });
+  }
+  return {truncated,lineCount:lines.length};
+}
+
+const cv=$('cv');
+function refresh(){
+  const info=drawPost(cv,work.ratio,work,image);
+  $('dl').disabled=!image;
+  $('truncInfo').textContent=info.truncated?'문구가 영역을 넘어 일부가 잘렸습니다(…). 글자 크기를 줄이거나 문구를 짧게 줄이세요.':'';
+  $('imgInfo').textContent=image
+    ?`원본 ${image.naturalWidth}×${image.naturalHeight} · 출력 ${RATIOS[work.ratio][0]}×${RATIOS[work.ratio][1]}px`
+    :'이미지를 불러오면 여기에 합성됩니다. 지금은 어두운 배경으로 표시됩니다.';
+  $('xv').textContent=work.x;
+  $('yv').textContent=work.y;
+  $('sv').textContent=work.size;
+}
+
+/* ---------- 이미지 불러오기 ---------- */
+async function loadImage(f){
+  if(!f)return;
+  if(f.size>MAX_FILE){
+    msg('파일이 15MB를 넘어 불러오지 않았습니다. 기존 작업은 그대로 유지됩니다.','err');
+    return;
+  }
+  const head=new Uint8Array(await f.slice(0,8).arrayBuffer());
+  const png=head[0]===0x89&&head[1]===0x50&&head[2]===0x4e&&head[3]===0x47;
+  const jpg=head[0]===0xff&&head[1]===0xd8&&head[2]===0xff;
+  if(!png&&!jpg){
+    msg('지원하지 않는 형식입니다. PNG 또는 JPEG 파일만 불러올 수 있습니다. 기존 편집 내용은 그대로 유지됩니다.','err');
+    return;
+  }
+  const url=URL.createObjectURL(f);
+  const img=new Image();
+  img.onload=()=>{
+    if(imageUrl)URL.revokeObjectURL(imageUrl);
+    image=img;
+    imageUrl=url;
+    refresh();
+    msg((png?'PNG':'JPEG')+' 이미지를 불러왔습니다.','ok');
+  };
+  img.onerror=()=>{
+    URL.revokeObjectURL(url);
+    msg('이미지를 읽을 수 없습니다. 파일이 손상되었는지 확인하세요. 기존 편집 내용은 유지됩니다.','err');
+  };
+  img.src=url;
+}
+$('file').addEventListener('change',e=>{
+  const f=e.target.files&&e.target.files[0];
+  e.target.value='';
+  loadImage(f);
+});
+
+/* ---------- 다운로드 ---------- */
+let resultUrl=null;
+async function saveFile(blob,filename,url){
+  let lib=null;
+  try{lib=(window.claude&&window.claude.use)?await window.claude.use('downloads'):null;}catch(e){lib=null;}
+  if(lib){
+    try{
+      await lib.save({filename,data:blob});
+      msg('PNG 저장을 요청했습니다. 확인 창에서 허용하면 저장됩니다.','ok');
+    }catch(e){
+      msg(e&&e.code==='declined'
+        ?'저장을 취소했습니다. 아래 결과 이미지를 길게 눌러 저장할 수 있습니다.'
+        :'파일을 바로 저장하지 못했습니다. 아래 결과 이미지를 길게 눌러 저장하세요.','err');
+    }
+    return;
+  }
+  const a=document.createElement('a');
+  a.href=url;
+  a.download=filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  msg('PNG 파일을 만들었습니다. 내려받기가 막히면 아래 결과 이미지를 길게 눌러 저장하세요.','ok');
+}
+$('dl').addEventListener('click',()=>{
+  if(!image)return;
+  // 미리보기와 같은 캔버스에 다시 그린 뒤 내보내서 두 결과가 같은 렌더링 경로를 거치게 합니다.
+  drawPost(cv,work.ratio,work,image);
+  cv.toBlob(blob=>{
+    if(!blob){msg('이미지 파일을 만들지 못했습니다. 다시 시도하세요.','err');return;}
+    const filename='post-'+work.ratio.replace(':','x')+'.png';
+    const url=URL.createObjectURL(blob);
+    if(resultUrl)URL.revokeObjectURL(resultUrl);
+    resultUrl=url;
+    $('resultImg').src=url;
+    $('resultPanel').hidden=false;
+    saveFile(blob,filename,url);
+  },'image/png');
+});
+
+/* ---------- 편집 컨트롤 ---------- */
+function syncControls(){
+  document.querySelectorAll('input[name=ratio]').forEach(r=>{r.checked=r.value===work.ratio;});
+  $('text').value=work.text;
+  $('count').textContent=Array.from(work.text).length+'/'+MAX_TEXT+'자';
+  $('x').value=work.x;
+  $('y').value=work.y;
+  $('size').value=work.size;
+  $('color').value=work.color;
+  $('stroke').checked=work.stroke;
+}
+function onWorkChange(){
+  refresh();
+  saveDb();
+}
+document.querySelectorAll('input[name=ratio]').forEach(r=>r.addEventListener('change',e=>{
+  work.ratio=e.target.value;onWorkChange();
+}));
+$('text').addEventListener('input',e=>{
+  const v=e.target.value;
+  const n=Array.from(v).length;
+  $('count').textContent=n+'/'+MAX_TEXT+'자';
+  if(n>MAX_TEXT){
+    msg(`문구는 ${MAX_TEXT}자 이하여야 합니다(현재 ${n}자). 이전 문구를 유지합니다.`,'err');
+    return;
+  }
+  work.text=v;
+  onWorkChange();
+});
+['x','y','size'].forEach(k=>$(k).addEventListener('input',e=>{
+  work[k]=Number(e.target.value);onWorkChange();
+}));
+$('color').addEventListener('input',e=>{work.color=e.target.value;onWorkChange();});
+$('stroke').addEventListener('change',e=>{work.stroke=e.target.checked;onWorkChange();});
+
+/* ---------- 템플릿 ---------- */
+function newId(){
+  return 't_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,10);
+}
+function renderTplList(){
+  const sel=$('tplSel');
+  const prev=sel.value;
+  sel.innerHTML='';
+  if(db.templates.length===0){
+    const o=document.createElement('option');
+    o.value='';
+    o.textContent='저장된 템플릿 없음';
+    sel.appendChild(o);
+  }
+  db.templates.forEach(t=>{
+    const o=document.createElement('option');
+    o.value=t.id;
+    o.textContent=t.name+' ('+t.data.ratio+')';
+    sel.appendChild(o);
+  });
+  if(prev&&db.templates.some(t=>t.id===prev))sel.value=prev;
+}
+function selectedTpl(){
+  const id=$('tplSel').value;
+  return db.templates.find(t=>t.id===id)||null;
+}
+function nameFromInput(fallback){
+  const raw=$('tplName').value.trim();
+  const name=raw||fallback;
+  if(Array.from(name).length>60){msg('템플릿 이름은 60자 이하여야 합니다.','err');return null;}
+  return name;
+}
+$('tplSel').addEventListener('change',()=>{
+  const t=selectedTpl();
+  $('tplName').value=t?t.name:'';
+});
+$('tplNew').addEventListener('click',()=>{
+  const name=nameFromInput('템플릿 '+(db.templates.length+1));
+  if(name===null)return;
+  const t={id:newId(),name,updatedAt:new Date().toISOString(),data:pickData(work)};
+  const err=checkTemplate(t,db.templates.length);
+  if(err){msg(err,'err');return;}
+  db.templates.push(t);
+  saveDb();
+  renderTplList();
+  $('tplSel').value=t.id;
+  msg('"'+name+'" 템플릿을 새로 저장했습니다.','ok');
+});
+$('tplLoad').addEventListener('click',()=>{
+  const t=selectedTpl();
+  if(!t){msg('불러올 템플릿을 선택하세요.','err');return;}
+  work=pickData(t.data);
+  syncControls();
+  onWorkChange();
+  msg('"'+t.name+'" 템플릿을 불러왔습니다.','ok');
+});
+$('tplUpd').addEventListener('click',()=>{
+  const t=selectedTpl();
+  if(!t){msg('수정할 템플릿을 선택하세요.','err');return;}
+  const name=nameFromInput(t.name);
+  if(name===null)return;
+  const next={id:t.id,name,updatedAt:new Date().toISOString(),data:pickData(work)};
+  const err=checkTemplate(next,0);
+  if(err){msg(err,'err');return;}
+  Object.assign(t,next);
+  saveDb();
+  renderTplList();
+  $('tplSel').value=t.id;
+  msg('"'+name+'" 템플릿을 수정했습니다.','ok');
+});
+$('tplDel').addEventListener('click',()=>{
+  const t=selectedTpl();
+  if(!t){msg('삭제할 템플릿을 선택하세요.','err');return;}
+  db.templates=db.templates.filter(x=>x.id!==t.id);
+  saveDb();
+  renderTplList();
+  msg('"'+t.name+'" 템플릿을 삭제했습니다.','ok');
+});
+
+$('jsonExp').addEventListener('click',()=>{
+  $('json').value=JSON.stringify({schema:'meme-editor-templates',version:1,templates:db.templates},null,2);
+  msg('템플릿 '+db.templates.length+'개를 텍스트 상자에 내보냈습니다. 복사해서 보관하세요.','ok');
+});
+$('jsonImp').addEventListener('click',()=>{
+  const src=$('json').value;
+  if(new Blob([src]).size>MAX_JSON){msg('JSON이 2MB를 넘어 가져오지 않았습니다. 기존 템플릿은 그대로입니다.','err');return;}
+  let doc;
+  try{doc=JSON.parse(src);}
+  catch(e){msg('JSON 구문 오류라 가져오지 않았습니다('+e.message+'). 기존 템플릿 '+db.templates.length+'개는 그대로입니다.','err');return;}
+  if(!doc||typeof doc!=='object'||Array.isArray(doc)||!Array.isArray(doc.templates)){
+    msg('가져오기 실패: "templates" 배열이 없습니다. 기존 템플릿은 그대로입니다.','err');
+    return;
+  }
+  if(doc.schema!==undefined&&doc.schema!=='meme-editor-templates'){
+    msg('가져오기 실패: 이 편집기에서 내보낸 JSON이 아닙니다. 기존 템플릿은 그대로입니다.','err');
+    return;
+  }
+  const errors=[];
+  doc.templates.forEach((t,i)=>{const e=checkTemplate(t,i);if(e)errors.push(e);});
+  if(errors.length){
+    msg('가져오기 실패('+errors.length+'건 오류, 첫 오류: '+errors[0]+'). 저장하지 않았고 기존 템플릿은 그대로입니다.','err');
+    return;
+  }
+  const before=db.templates.length;
+  const byId=new Map(db.templates.map(t=>[t.id,t]));
+  const now=new Date().toISOString();
+  for(const t of doc.templates){
+    byId.set(t.id,{id:t.id,name:t.name.trim(),updatedAt:typeof t.updatedAt==='string'?t.updatedAt:now,data:pickData(t.data)});
+  }
+  db.templates=[...byId.values()];
+  saveDb();
+  renderTplList();
+  msg('가져오기 완료: '+doc.templates.length+'개 처리, 템플릿 '+before+'개 → '+db.templates.length+'개.','ok');
+});
+
+/* ---------- 시작 ---------- */
+loadDb();
+renderTplList();
+syncControls();
+refresh();
+saveDb();
+})();
+</script>
+</body>
+</html>
